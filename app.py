@@ -624,19 +624,17 @@ def main():
 
     st.divider()
 
-    if active_screen == 1:
-        screen_1_master_command(g)
-    elif active_screen == 2:
-        screen_2_us_inflation_labor(g)
-    elif active_screen == 3:
-        screen_3_crude_inventory_engine(data, g)
-    elif active_screen == 4:
-        screen_4_americas_europe(data, g)
-    elif active_screen == 5:
-        screen_5_asia_brics(data)
-    elif active_screen == 6:
-        screen_6_liquidity_playbook_triggers(data, g)
-
+  screen_1_master_command(g)
+    st.divider()
+    screen_2_us_inflation_labor(g)
+    st.divider()
+    screen_3_crude_inventory_engine(data, g)
+    st.divider()
+    screen_4_americas_europe(data, g)
+    st.divider()
+    screen_5_asia_brics(data)
+    st.divider()
+    screen_6_liquidity_playbook_triggers(data, g)
 
 if __name__ == "__main__":
     if check_password():
