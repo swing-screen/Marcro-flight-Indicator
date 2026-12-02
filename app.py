@@ -4,7 +4,36 @@ import numpy as np
 import yfinance as yf
 import streamlit.components.v1 as components
 from datetime import datetime
+import streamlit as st
+import pandas as pd
+import numpy as np
+import yfinance as yf
+import streamlit.components.v1 as components
+from datetime import datetime
 
+# PASTE CHECK_PASSWORD FUNCTION HERE
+def check_password():
+    def password_entered():
+        correct_password = st.secrets.get("PASSWORD", "mysecretpassword123")
+        if st.session_state["password"] == correct_password:
+            st.session_state["password_correct"] = True
+            del st.session_state["password"]
+        else:
+            st.session_state["password_correct"] = False
+
+    if "password_correct" not in st.session_state:
+        st.subheader("🔒 Locked Cockpit // Macro-Flight-Indicator")
+        st.text_input("Enter Access Password", type="password", on_change=password_entered, key="password")
+        return False
+    elif not st.session_state["password_correct"]:
+        st.subheader("🔒 Locked Cockpit // Macro-Flight-Indicator")
+        st.text_input("Enter Access Password", type="password", on_change=password_entered, key="password")
+        st.error("😕 Password incorrect")
+        return False
+    else:
+        return True
+
+# THEN YOUR CONFIG AND REST OF CODE STARTS HERE...
 st.set_page_config(
     page_title="Flight Indicator // Macro-Micro Cockpit",
     page_icon="✈️",
