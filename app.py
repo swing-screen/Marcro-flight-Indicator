@@ -624,7 +624,7 @@ def main():
 
     st.divider()
 
-  screen_1_master_command(g)
+ screen_1_master_command(g)
     st.divider()
     screen_2_us_inflation_labor(g)
     st.divider()
