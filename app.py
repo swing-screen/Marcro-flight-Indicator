@@ -10,6 +10,7 @@ import numpy as np
 import yfinance as yf
 import streamlit.components.v1 as components
 from datetime import datetime
+from macro_staples_page import render_macro_staples_page
 
 # PASTE CHECK_PASSWORD FUNCTION HERE
 def check_password():
@@ -635,6 +636,8 @@ def main():
     screen_5_asia_brics(data)
     st.divider()
     screen_6_liquidity_playbook_triggers(data, g)
+    st.divider()
+    render_macro_staples_page()
 
 if __name__ == "__main__":
     if check_password():
