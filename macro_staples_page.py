@@ -1,7 +1,6 @@
 import streamlit as st
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # 1. 15-STAPLE UNIVERSE, CONTRACT CYCLES, POINT MULTIPLIERS & GUARDRAILS
 # ---------------------------------------------------------------------------
@@ -283,7 +282,6 @@ STAPLES_UNIVERSE = [
     },
 ]
 
-
 # ---------------------------------------------------------------------------
 # 2. STRATEGY ROUTER & GUARDRAIL ENGINE
 # ---------------------------------------------------------------------------
@@ -294,20 +292,12 @@ def route_spread_strategy(
     near_catalyst: bool,
     block_catalyst_credits: bool,
 ) -> tuple[str, str, str]:
-    """
-    Routes each staple into QVBCS, BCVS, OS-BPVS, or BPVS using:
-    - Flight Indicator master regime (HMR / Transitional / LMR)
-    - Multi-timeframe (Yearly -> Daily) alignment score (0-100)
-    - Backwardation / squeeze guardrail (blocks BCVS call spreads)
-    - Binary macro catalyst guardrail (EIA / FOMC / CPI / NFP / WASDE)
-    """
     if near_catalyst and block_catalyst_credits:
         return (
             "QVBCS (Stand Aside on Credits)",
             "CAUTION",
             "Binary macro release window active — avoid selling naked-style credit spreads into event spike; use defined-risk debit spread or wait post-release.",
         )
-
     if flight_regime == "HMR":
         if mtf_score >= 65:
             return (
@@ -332,7 +322,6 @@ def route_spread_strategy(
             "SELECTIVE",
             "Oversold/flush reaction inside HMR — look for controlled bounce/reversal structure.",
         )
-
     if flight_regime == "Transitional":
         if backwardation and mtf_score >= 55:
             return (
@@ -351,8 +340,6 @@ def route_spread_strategy(
             "SELECTIVE",
             "Transitional chop — keep width strictly <= $500 and wait for confirmation.",
         )
-
-    # LMR (Low Momentum / Range-Bound)
     if mtf_score < 42 and not backwardation:
         return (
             "BCVS",
@@ -379,7 +366,6 @@ def build_scan_df(
             continue
         if item["mtf_score"] < min_score:
             continue
-
         strategy, status, note = route_spread_strategy(
             flight_regime=flight_regime,
             mtf_score=item["mtf_score"],
@@ -387,7 +373,6 @@ def build_scan_df(
             near_catalyst=item["near_catalyst"],
             block_catalyst_credits=block_catalyst_credits,
         )
-
         effective_cap = 500 if enforce_500_cap else item["max_risk_cap"]
         rows.append(
             {
@@ -411,25 +396,43 @@ def build_scan_df(
     return pd.DataFrame(rows)
 
 
+def _regime_from_master_score(master_score: float) -> str:
+    if master_score >= 71.0:
+        return "HMR"
+    if master_score >= 40.0:
+        return "Transitional"
+    return "LMR"
+
+
 # ---------------------------------------------------------------------------
 # 3. STREAMLIT PAGE RENDERER
 # ---------------------------------------------------------------------------
-def render_macro_staples_page() -> None:
+def render_macro_staples_page(live_regime: str | None = None, master_score: float | None = None) -> None:
     st.subheader("15-Staple Macro Regime Scanner & Spread Router")
     st.caption(
         "Energy, Metals, Grains, Rates & FX routed via Flight Indicator regime, "
         "multi-timeframe alignment, and ~$500 max spread-width guardrails."
     )
 
-    # Top Controls Bar
+    auto_regime = live_regime or (
+        _regime_from_master_score(master_score) if master_score is not None else "HMR"
+    )
+
     col1, col2, col3, col4 = st.columns(4)
     with col1:
-        flight_regime = st.selectbox(
-            "Flight Indicator Regime",
-            options=["HMR", "Transitional", "LMR"],
-            index=0,
-            key="staples_flight_regime",
-        )
+        manual_override = st.checkbox("Manual Regime Override", value=False, key="staples_manual_override")
+        options = ["HMR", "Transitional", "LMR"]
+        default_idx = options.index(auto_regime) if auto_regime in options else 0
+        if manual_override:
+            flight_regime = st.selectbox(
+                "Flight Indicator Regime (Manual)",
+                options=options,
+                index=default_idx,
+                key="staples_flight_regime_manual",
+            )
+        else:
+            flight_regime = auto_regime
+            st.metric("Synced Regime (from Master)", flight_regime)
     with col2:
         bucket_filter = st.selectbox(
             "Asset Bucket",
@@ -467,7 +470,6 @@ def render_macro_staples_page() -> None:
         enforce_500_cap=enforce_500_cap,
     )
 
-    # KPI Summary Row
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Active Regime", flight_regime)
     k2.metric("Filtered Staples", len(df))
@@ -475,8 +477,6 @@ def render_macro_staples_page() -> None:
     k4.metric("Near Catalyst Alerts", int((df["Catalyst Soon"] == "YES").sum()) if not df.empty else 0)
 
     st.divider()
-
-    # Main Scanner Table
     if df.empty:
         st.info("No staples match the current filter criteria. Lower the MTF score slider or switch bucket to All.")
     else:
@@ -501,7 +501,6 @@ def render_macro_staples_page() -> None:
             hide_index=True,
         )
 
-    # Drill-Down Ticket Inspector
     st.markdown("#### Ticket Guardrail & Macro Driver Inspector")
     if not df.empty:
         selected_contract = st.selectbox(
@@ -510,14 +509,13 @@ def render_macro_staples_page() -> None:
             key="staples_selected_contract",
         )
         match = next(item for item in STAPLES_UNIVERSE if item["active_contract"] == selected_contract)
-        strategy, status, note = route_spread_strategy(
+        strategy, _, note = route_spread_strategy(
             flight_regime=flight_regime,
             mtf_score=match["mtf_score"],
             backwardation=match["backwardation"],
             near_catalyst=match["near_catalyst"],
             block_catalyst_credits=block_catalyst_credits,
         )
-
         c_left, c_right = st.columns([1.2, 1])
         with c_left:
             st.markdown(f"**{match['active_contract']} — {match['name']} ({match['bucket']})**")
