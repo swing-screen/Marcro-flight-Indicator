@@ -270,14 +270,6 @@ def _dial_from_chg(chg_5d: float, mult: float = 10.0, invert: bool = False) -> f
 
 
 def compute_8_regional_engines(market: dict, g: dict) -> list[dict]:
-    """
-    Each region computes 4 standardized 0-100 stress/heat dials:
-      1. FX Valve (Currency Stress)
-      2. Equity Pulse (Local Equity Stress/Momentum)
-      3. Rate / Credit (Sovereign / Yield Pressure)
-      4. Energy / Resource (Commodity Spillover)
-    Score >= 71 = REDLINE / PIVOT PRESSURE | 40-70 = NEUTRAL | < 40 = COOL / EASING
-    """
     m = market
     specs = [
         {
@@ -308,7 +300,7 @@ def compute_8_regional_engines(market: dict, g: dict) -> list[dict]:
             "dials": [
                 ("FX Valve (BRL/CLP)", _dial_from_chg((m["USDBRL"]["chg_5d"] + m["USDCLP"]["chg_5d"]) / 2, 11.0), f"BRL {m['USDBRL']['price']} | CLP {m['USDCLP']['price']}"),
                 ("Equities (EWZ/ECH)", _dial_from_chg((m["EWZ"]["chg_5d"] + m["ECH"]["chg_5d"]) / 2, 8.0), f"EWZ {m['EWZ']['chg_5d']:+.1f}% | ECH {m['ECH']['chg_5d']:+.1f}%"),
-                ("LatAm Credit (EMB)", _dial_from_chg(m["EMB"]["chg_5d"], 12.0, invert=True), f"EMB {m['EMB']['chg_5d']:+.1f}% | IBOV {m['IBOV']['chg_5d']:+.1f}%"),
+                ("LatAm Credit (EMB)", _dial_from_chg(m["EMB"]["chg_5d"], 12.0, invert=True), f"EMB {m['EMB']['price']} | IBOV {m['IBOV']['chg_5d']:+.1f}%"),
                 ("Metals/Ags Export", _dial_from_chg((m["COPPER"]["chg_5d"] + m["SOYBEANS"]["chg_5d"] + m["COFFEE"]["chg_5d"]) / 3, 8.0), f"HG {m['COPPER']['chg_5d']:+.1f}% | ZS {m['SOYBEANS']['chg_5d']:+.1f}%"),
             ],
             "flow_5d": (m["EWZ"]["chg_5d"] + m["COPPER"]["chg_5d"]) / 2 - m["USDBRL"]["chg_5d"],
@@ -373,10 +365,10 @@ def compute_8_regional_engines(market: dict, g: dict) -> list[dict]:
     results = []
     for sp in specs:
         scores = [d[1] for d in sp["dials"]]
-        redlines = sum(1 for sc in scores if sc >= 71.0)
+        redlines = sum(1 for sc in scores if sc >= 65.0)
         avg_score = round(float(np.mean(scores)), 1)
         cat = get_next_catalyst(sp["region"])
-        pivot_alert = (redlines >= 3) and cat["in_window"]
+        pivot_alert = (redlines >= 3) and (cat["in_window"] or cat["days_out"] <= 14)
         results.append({
             "region": sp["region"],
             "hemisphere": sp["hemisphere"],
@@ -391,25 +383,17 @@ def compute_8_regional_engines(market: dict, g: dict) -> list[dict]:
 
 
 def compute_capital_flow_compass(regions: list[dict], market: dict) -> dict:
-    """
-    Computes a 0-360° Capital Flow Vector:
-      - North (0°): Risk-On / Equity & Commodity Expansion ("Up")
-      - South (180°): Defensive / USD & Safety Drain ("Down")
-      - East (90°): Capital rotating into Asia/Europe/ME/Eurasia/Africa ("Right")
-      - West (270°): Capital rotating into US/Mexico/South America ("Left")
-    """
     west_flows = [r["flow_5d"] for r in regions if r["hemisphere"] == "WEST"]
     east_flows = [r["flow_5d"] for r in regions if r["hemisphere"] == "EAST"]
 
-    # Horizontal X (+ = East, - = West)
-    x_vec = float(np.mean(east_flows) - np.mean(west_flows))
+    # Amplify East-vs-West rotation so compass bearing tracks regional leaders/laggards
+    x_vec = float(np.mean(east_flows) - np.mean(west_flows)) * 2.5
 
     # Vertical Y (+ = North / Risk-On, - = South / Defensive USD/Gold/VIX)
     risk_on_pulse = (market["SPX"]["chg_5d"] + market["COPPER"]["chg_5d"] + market["WTI"]["chg_5d"]) / 3.0
     defensive_pulse = (market["DXY"]["chg_5d"] + market["GOLD"]["chg_5d"] + market["VIX"]["chg_5d"] * 0.25) / 3.0
     y_vec = float(risk_on_pulse - defensive_pulse)
 
-    # Navigation bearing: 0° = North (+Y), 90° = East (+X), 180° = South (-Y), 270° = West (-X)
     angle_deg = (math.degrees(math.atan2(x_vec, y_vec)) + 360.0) % 360.0
     magnitude = min(100.0, round(math.hypot(x_vec, y_vec) * 22.0, 1))
 
@@ -541,7 +525,6 @@ def evaluate_alarms(g: dict, market: dict, regions: list[dict]) -> list[dict]:
             "msg": f"US 10Y at {s.us10y:.2f}% / DXY at {s.dxy:.1f}. Liquidity stress forcing FOMC pause.",
         })
 
-    # Regional 4-Dial Redline + Catalyst Gate Alarms
     for r in regions:
         if r["pivot_alert"]:
             cat = r["catalyst"]
@@ -800,7 +783,7 @@ def screen_8_regional_engine_bay(regions: list[dict]):
     st.subheader("8-REGION ECONOMY ENGINE BAY (4-DIAL CONFLUENCE + SCHEDULED CATALYST GATES)")
     st.caption(
         "Tracks horizontal (West ↔ East) and vertical (Risk-On ↑ / Defensive ↓) capital rotation across all 8 global engines. "
-        "Cards illuminate when 3+ of 4 dials redline into a scheduled policy or energy gate."
+        "Cards illuminate when 3+ of 4 dials redline (>=65) into a scheduled policy or energy gate."
     )
     for row_start in range(0, 8, 4):
         cols = st.columns(4)
@@ -812,7 +795,7 @@ def screen_8_regional_engine_bay(regions: list[dict]):
 
             if reg["pivot_alert"]:
                 border_col, badge_bg, status_txt = "#EF4444", "#DC2626", f"🚨 PIVOT ALERT ({redlines}/4 RED)"
-            elif score >= 71.0 or redlines >= 3:
+            elif score >= 65.0 or redlines >= 3:
                 border_col, badge_bg, status_txt = "#F97316", "#EA580C", f"🔥 HMR HEAT ({redlines}/4 RED)"
             elif score >= 40.0:
                 border_col, badge_bg, status_txt = "#F59E0B", "#D97706", f"⚖️ TRANSITIONAL ({redlines}/4 RED)"
@@ -825,7 +808,7 @@ def screen_8_regional_engine_bay(regions: list[dict]):
 
             dial_rows_html = ""
             for d_name, d_score, d_note in reg["dials"]:
-                d_col = "#EF4444" if d_score >= 71.0 else ("#F59E0B" if d_score >= 40.0 else "#22C55E")
+                d_col = "#EF4444" if d_score >= 65.0 else ("#F59E0B" if d_score >= 40.0 else "#22C55E")
                 dial_rows_html += f"""
                 <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; padding:3px 0; border-bottom:1px solid #1E293B;">
                     <span style="color:#CBD5E1; font-weight:600;">{d_name}</span>
@@ -887,7 +870,7 @@ def screen_3_crude_inventory_engine(data: dict, g: dict):
         st.session_state.spr_return = st.checkbox("SPR Release / 2027 Return Flood (-10 pts)", value=st.session_state.spr_return)
     with c_gauges:
         sub1, sub2, sub3, sub4, sub5 = st.columns(5)
-        s_spot = max(0.0, min(100.0, 50.0 + (st.session_state.wti - 75.0) * 2.5))
+        s_spot = max(0.0, min(100.0, 50.0 + (st.session_state.wti - 75.0) * 2.0))
         s_eia = max(0.0, min(100.0, 50.0 + g["surprise_bbl"] * 12.0))
         s_ref = max(0.0, min(100.0, 50.0 + (st.session_state.refinery_util - 91.0) * 7.0))
         s_geo = 85.0 if st.session_state.geopol_active else 45.0
@@ -910,7 +893,7 @@ def screen_4_americas_europe(data: dict, g: dict):
     st.subheader("SCREEN 4 // GLOBAL NATIONS: AMERICAS & EUROPE PULSE")
     m = data["market"]
     nations = [
-        ("UNITED STATES (FED)", f"SPX {m['SPX']['price']} ({m['SPX']['chg_5d']:+.1f}% 5d)", g["master"], f"10Y {st.session_state.us10y:.2f}% | DXY {st.session_state.dxy:.1f}"),
+        ("UNITED STATES (BLENDER)", f"SPX {m['SPX']['price']} ({m['SPX']['chg_5d']:+.1f}% 5d)", g["master"], f"10Y {st.session_state.us10y:.2f}% | DXY {st.session_state.dxy:.1f}"),
         ("EUROZONE (ECB)", f"STOXX50 {m['STOXX50']['price']} ({m['STOXX50']['chg_5d']:+.1f}% 5d)", score_nation(m["EURUSD"]["chg_5d"], m["STOXX50"]["chg_5d"], invert_fx=True), f"EUR/USD {m['EURUSD']['price']}"),
         ("UNITED KINGDOM (BOE)", f"FTSE {m['FTSE']['price']} ({m['FTSE']['chg_5d']:+.1f}% 5d)", score_nation(m["GBPUSD"]["chg_5d"], m["FTSE"]["chg_5d"], invert_fx=True), f"GBP/USD {m['GBPUSD']['price']}"),
         ("CANADA (BOC)", f"TSX {m['TSX']['price']} ({m['TSX']['chg_5d']:+.1f}% 5d)", score_nation(m["USDCAD"]["chg_5d"], m["TSX"]["chg_5d"], invert_fx=False), f"USD/CAD {m['USDCAD']['price']}"),
@@ -986,7 +969,6 @@ def main():
     regions = compute_8_regional_engines(data["market"], g)
     compass = compute_capital_flow_compass(regions, data["market"])
 
-    # Cockpit Alarms (Runs across all screens; chimes/banners fire on triggers)
     run_cockpit_alarms(g, data["market"], regions)
 
     qp = st.query_params
@@ -1024,7 +1006,9 @@ def main():
     st.divider()
     screen_6_liquidity_playbook_triggers(data, g)
     st.divider()
-    render_macro_staples_page()
+
+    live_regime = "HMR" if g["master"] >= 71.0 else ("Transitional" if g["master"] >= 40.0 else "LMR")
+    render_macro_staples_page(live_regime=live_regime, master_score=g["master"])
 
 
 if __name__ == "__main__":
